@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting nerdsniped by weird artifacts in neural cellular automata</title>
+<meta name="description" content="A neural cellular automaton you can damage, reseed and train on your own image in the browser, and how I fixed its mesh artifact.">
+<meta property="og:title" content="Getting nerdsniped by weird artifacts in neural cellular automata">
+<meta property="og:description" content="A neural cellular automaton you can damage, reseed and train on your own image in the browser, and how I fixed its mesh artifact.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://nca.wesleymaa.com/">
+<meta property="og:image" content="https://nca.wesleymaa.com/figures/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="samples/chameleon.png">
+<style>
+  :root { --bg:#fafaf8; --fg:#1b1b1a; --mut:#6b6b66; --line:#d9d8d2; --acc:#1f5fbf; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ecebe6; --mut:#9a9992; --line:#33332f; --acc:#7fb0ff; } }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:20px 16px 40px; }   /* one column: the text and the demo share its edges */
+  h1 { font-size:34px; line-height:1.15; letter-spacing:-0.01em; margin:36px 0 10px; } p.sub { margin:0 0 16px; color:var(--mut); max-width:70ch; }
+  .by { color:var(--mut); margin:0 0 20px; } .by .gh { text-decoration:none; white-space:nowrap; } .by .gh svg { vertical-align:-2px; }
+  .prose { font-size:16px; line-height:1.6; } .prose p { margin:0 0 14px; }
+  .prose h2 { font-size:20px; margin:40px 0 10px; } .prose h3 { font-size:16.5px; margin:28px 0 8px; } .prose a, .by a { color:var(--acc); }
+  .prose ul { margin:0 0 14px; padding-left:20px; } .prose li { margin-bottom:6px; }
+  figure { margin:22px 0; } figure img { display:block; width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:6px; }
+  .cmp { position:relative; max-width:460px; aspect-ratio:1; border:1px solid var(--line); border-radius:6px; overflow:hidden; --x:50%; }
+  .cmp img { position:absolute; inset:0; height:100%; border:0; border-radius:0; } .cmp img.top { clip-path:inset(0 calc(100% - var(--x)) 0 0); }
+  .cmp::after { content:''; position:absolute; top:0; bottom:0; left:var(--x); width:2px; margin-left:-1px; background:#fff; box-shadow:0 0 0 1px rgba(0,0,0,.45); pointer-events:none; }
+  .cmp input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:ew-resize; }
+  .tag { position:absolute; bottom:8px; font-size:12px; padding:2px 7px; border-radius:4px; background:rgba(0,0,0,.6); color:#fff; pointer-events:none; } .tag.l { left:8px; } .tag.r { right:8px; }
+  .quad { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; max-width:460px; margin-top:16px; }
+  @media (prefers-color-scheme: dark) { img.diagram { filter:invert(1) hue-rotate(180deg); background:transparent; border-color:#cfcfc8; } } figcaption { color:var(--mut); font-size:13.5px; line-height:1.45; margin-top:8px; }
+  .eq { font:italic 18px/1.4 Georgia, 'Times New Roman', serif; text-align:center; margin:18px 0; overflow-x:auto; white-space:nowrap; } .eq span { font-style:normal; }
+  .tw { overflow-x:auto; margin:18px 0; } table { border-collapse:collapse; font-size:14.5px; white-space:nowrap; }
+  th, td { padding:6px 12px; text-align:right; border-bottom:1px solid var(--line); } th:first-child, td:first-child { text-align:left; }
+  th { font-weight:600; border-bottom:1.5px solid var(--fg); } tr.ours td { font-weight:600; }
+  pre.cite { font:13px/1.5 ui-monospace, monospace; background:rgba(127,127,127,.1); border-radius:6px; padding:12px; overflow-x:auto; }
+  .note { color:var(--mut); font-size:14px; }
+  .demo { margin:8px 0 0; padding:18px 0 8px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+  .row { justify-content:center; }
+  .demo + .prose { margin-top:30px; }
+  .row { display:flex; gap:20px; flex-wrap:wrap; align-items:flex-start; }
+  .side { flex:1 1 100%; } .stage { flex:1 1 100%; order:-1; }   /* the canvas first, then the image picker and training */
+  canvas { display:block; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  #view { width:100%; box-sizing:border-box; aspect-ratio:1; cursor:crosshair; touch-action:none; }
+  #tgt, #drop video { width:128px; height:128px; } #drop video { display:block; object-fit:cover; border:1px solid var(--line); border-radius:6px; }
+  #drop { border:1.5px dashed var(--line); border-radius:8px; padding:12px; margin-bottom:12px; }
+  #drop.over { border-color:var(--acc); }
+  button, select, input[type=number] { font:inherit; color:inherit; background:transparent; border:1px solid var(--line); border-radius:6px; padding:5px 10px; }
+  button { cursor:pointer; } button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
+  button:disabled { opacity:.45; cursor:default; }
+  .samples button { padding:2px; line-height:0; } .samples img { width:40px; height:40px; object-fit:contain; background:#fff; border-radius:4px; }
+  progress { width:100%; height:10px; margin:10px 0 4px; accent-color:var(--acc); }
+  .stats { font:13px/1.5 ui-monospace, monospace; color:var(--mut); white-space:pre-wrap; min-height:5.2em; }
+  .ctl { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+  label { color:var(--mut); font-size:13px; } .hint { color:var(--mut); font-size:13px; margin-top:8px; }
+  #err { color:#c0392b; font-weight:600; }
+  .pair { display:inline-flex; } .pair button:first-child { border-radius:6px 0 0 6px; border-right:0; } .pair button:last-child { border-radius:0 6px 6px 0; }
+  details { color:var(--mut); font-size:13px; } summary { cursor:pointer; } details label { display:block; margin-top:6px; }
+  #speedv { display:inline-block; min-width:6.5em; }
+</style>
+</head>
+<body>
+<main>
+  <div class="prose"><h1>Getting nerdsniped by weird artifacts in neural cellular automata</h1>
+  <p class="by">Wesley Maa · <a class="gh" href="https://github.com/WT-MM/stateful-nca"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> Code</a></p>
+    <p>The chameleon below is rendered by a neural cellular automaton (NCA). More descriptively, it is a grid
+    of cells that all obey the same learned ruleset. Imagine Conway's Game of Life, but instead of a fixed rule
+    like "a cell survives only with two or three live neighbours", the rule is a two-layer MLP with about 20,000
+    weights that updates each cell based on its own state and its eight immediate neighbours.</p>
+    <p>You can interact with it to observe its growth behavior, and also train your own in this browser in ~20
+    seconds (on a decently modern platform).</p>
+  </div>
+  <div class="demo">
+  <div id="err"></div>
+  <div class="row">
+    <div class="side">
+      <div id="drop">
+        <div class="ctl"><input type="file" id="file" accept="image/*"><button id="cam">Take a picture</button><input type="file" id="camfile" accept="image/*" capture="environment" hidden></div>
+        <div class="ctl samples" id="samples"><label>or try</label></div>
+        <canvas id="tgt" width="256" height="256"></canvas>
+      </div>
+      <div class="ctl samples" id="pre" hidden><label title="trained offline for several minutes on a larger grid; the weights file is the same 126 KB">pretrained, high-res</label></div>
+      <div class="ctl">
+        <label>train for <input type="number" id="budget" value="20" min="5" max="600" style="width:4.5em"> s</label>
+        <details><summary>options</summary>
+          <label><input type="checkbox" id="warm" checked> warm start</label>
+          <label title="the paper's LPIPS term, on VGG16 up to relu3_3"><input type="checkbox" id="percep" checked> perceptual loss</label>
+          <label title="half the iterations train holding the image and regrowing an erased patch"><input type="checkbox" id="regen" checked> regeneration</label>
+        </details>
+      </div>
+      <div class="ctl"><button class="primary" id="train" disabled>Train</button><button id="more" disabled title="continue from the current weights at a lower learning rate">Refine +15 s</button><button id="stop" disabled>Stop</button></div>
+      <progress id="prog" value="0" max="1"></progress>
+      <div class="stats" id="stats">loading…</div>
+    </div>
+    <div class="stage">
+      <div class="stats" id="viewnote" hidden></div>
+      <canvas id="view" width="512" height="512"></canvas>
+      <div class="ctl">
+        <button id="regrow">Regrow</button><button id="play">Pause</button>
+        <span class="pair"><button id="zout" title="zoom out">&minus;</button><button id="zin" title="zoom in (or pinch on a trackpad)">+</button></span><button id="recenter">Reset view</button>
+        <label>show <select id="mode"><option value="0">image</option><option value="1">position code</option><option value="2">raw state</option></select></label>
+      </div>
+      <div class="ctl">
+        <label>click to <select id="tool"><option value="damage">damage</option><option value="seed">add a seed</option><option value="move">move (drag)</option></select></label>
+        <label title="radius of the damage brush, in cells">brush <input type="range" id="brush" min="1" max="12" step="0.5" value="4" style="vertical-align:middle;width:70px"></label>
+        <label>speed <input type="range" id="speed" min="15" max="150" step="5" value="60" style="vertical-align:middle;width:80px"> <span id="speedv"></span></label>
+        <label title="multiplies the slider by 8"><input type="checkbox" id="fast"> 8&times;</label>
+      </div>
+      <div class="hint">Click or drag to damage it and watch it regrow, or switch “click to” to plant extra seeds. Right-drag (two-finger click on a trackpad) to move the picture (content wraps). Pinch or use + and − to zoom. On a touch screen, two fingers zoom and move.</div>
+    </div>
+  </div>
+  </div>
+  <div class="prose">
+    <p>A few months ago I saw a project on Twitter called
+    <a href="https://cells2pixels.github.io/">Cells to Pixels</a>. It builds on
+    <a href="https://doi.org/10.23915/distill.00023">growing NCAs</a>, but here the cells actually output a
+    32-dimensional hidden state, and then a small decoder reads that state to return RGBA. This decouples the
+    lower-resolution cellular automaton from the visual resolution. Technically, we can render the same
+    automaton at any resolution, though it will perform worse as we continue to increase its resolution.</p>
+    <p>I played around with it for a bit and kept getting annoyed by this one faint lattice artifact. If you
+    zoom in, it looks like there's a square mesh over everything. Immediately I thought to myself that this
+    must've been a result of some weird sampling the authors did. Which, as it turned out, was absolutely the case!</p>
+    <figure>
+      <div class="cmp" id="cmp">
+        <img src="figures/mine_zoom.png" alt="A zoomed-in patch of the chameleon rendered by my version: the scales are smooth">
+        <img class="top" src="figures/c2p_zoom.png" alt="The same patch rendered by Cells to Pixels: a woven mesh lies over the scales">
+        <span class="tag l">Cells to Pixels</span><span class="tag r">mine</span>
+        <input type="range" min="0" max="100" value="50" aria-label="Slide to compare the two renders">
+      </div>
+      <figcaption>A zoomed-in patch of the chameleon. Drag across it to compare.</figcaption>
+      <div class="quad">
+        <img src="figures/c2p_full.png" alt="The whole chameleon rendered by Cells to Pixels" loading="lazy">
+        <img src="figures/mine_full.png" alt="The whole chameleon rendered by my version" loading="lazy">
+        <img src="figures/c2p_fft.png" alt="Frequency spectrum of the Cells to Pixels render: a grid of faint dots around the centre" loading="lazy">
+        <img src="figures/mine_fft.png" alt="Frequency spectrum of my render: one central peak" loading="lazy">
+      </div>
+      <figcaption>The whole render and its frequency spectrum, Cells to Pixels first, then mine. The mesh is the
+      grid of faint dots in the first spectrum.</figcaption>
+    </figure>
+
+    <h2>Sloppy summary</h2>
+
+    <h3>Why it happens</h3>
+    <p>In the original paper, the decoder that turns cell state into RGBA is conditioned on a coordinate
+    (u, v) that is sampled from outside the cells. It corresponds to where the pixel should be relative to
+    the current cell. Every cell sees the exact same (u, v) pattern, which creates a strong built-in bias toward
+    repeating the same detail in every cell. That creates a meshing artifact.</p>
+    <p>It also means the renderer is not translation equivariant. The coordinate is fixed to the grid, so if
+    the cell state shifts by a fraction of a cell, (u, v) does not shift with it, and the picture changes
+    when it should just move.</p>
+
+    <h3>Implementing a simple fix</h3>
+    <p>Rather than computing the coordinate from the pixel grid, I reserve two dimensions of each cell's
+    internal state for position. Each cell already has 32 values. The decoder used to get all of them plus
+    the outside (u, v). Now it gets 30 of them, and the other two go in the slot where (u, v) used to be.</p>
+    <p>Nothing forces them to be coordinates, so the cells store whatever helps. You can see for
+    yourself what this position code looks like by setting "show" under the demo to "position code". Red and
+    green are the two values. For example, on
+    the chameleon they aren't a tight coordinate grid but rather form soft patches that vary slowly across
+    the body.</p>
+    <p>Detail inside a cell comes from blending. A pixel that sits between cells gets a mix of its neighbours' values, so what the decoder
+    sees changes smoothly from cell to cell and never restarts at a border.</p>
+    <p>A single coordinate for the whole image, fed in from outside, would also stop the repetition. But it
+    would be pinned to the canvas, so the picture still could not move. Values kept in the state travel with
+    the cells, preserving the translation equivariance that lets you more or less copy and paste the learned image.</p>
+    <figure>
+      <img class="diagram" src="figures/interface.svg" alt="Diagram: a seed grows into a grid of cells with 32 channels each; the decoder reads the cells at a point, with position coming either from two of the channels or from the grid" loading="lazy">
+      <figcaption>Green: position kept in the cells. Purple: position computed from the grid.</figcaption>
+    </figure>
+    <p>The mesh goes away. Sliding also becomes exact, so the rendered picture operates in the same relative
+    frame as the cells. That is why a seed planted anywhere in the demo grows a clean
+    copy.</p>
+
+    <h3>Numbers</h3>
+    <div class="tw"><table>
+      <tr><th>where position comes from</th><th>shift error</th><th>mesh strength</th><th>PSNR (dB)</th><th>LPIPS</th></tr>
+      <tr class="ours"><td>the cells (mine)</td><td>0.0</td><td>7 &times; 10<sup>&minus;6</sup></td><td>19.3</td><td>0.317</td></tr>
+      <tr><td>grid (u, v) (Cells to Pixels)</td><td>18.9</td><td>1.98</td><td>20.4</td><td>0.211</td></tr>
+      <tr><td>LIIF</td><td>21.7</td><td>2.48</td><td>21.5</td><td>0.173</td></tr>
+      <tr><td>LTE, 128 frequencies</td><td>22.2</td><td>2.45</td><td>20.4</td><td>0.173</td></tr>
+      <tr><td>LTE, 5 frequencies</td><td>20.7</td><td>2.55</td><td>19.3</td><td>0.234</td></tr>
+      <tr><td>hash grid</td><td>46.5</td><td>n/a</td><td>32.3</td><td>0.016</td></tr>
+    </table></div>
+    <p class="note">Medians of three training runs. Shift error: how many grey levels (out of 255) the
+    picture changes by when it should only have moved. Mesh strength: how much of the image's frequency
+    spectrum sits at the cell spacing.</p>
+    <p>From the table, you can see that while the artifacting is reduced, the learned NCA produces blurrier
+    images (PSNR up to ~2 dB lower, LPIPS worse).</p>
+
+    <h3>The demo</h3>
+    <p>It runs on your GPU with WebGPU (a recent Chrome, Edge or Safari) and nothing is uploaded. The model
+    is 126 KB. On an M3 Max, 20 seconds is about 4,700 training steps. The pretrained examples were trained
+    offline for 80,000.</p>
+
+    <h3>Code</h3>
+    <p>This page, the in-browser trainer, and a short PyTorch script that trains both versions and measures
+    shift error and mesh strength are on <a href="https://github.com/WT-MM/stateful-nca">GitHub</a>.</p>
+
+    <h3>Paper</h3>
+    <p>The formal version is an extended abstract at the NeurReps workshop, NeurIPS 2026.</p>
+    <pre class="cite">@misc{maa2026interface,
+  title  = {Equivariance as an interface property: state-carried positional
+            codes in neural cellular automata},
+  author = {Maa, Wesley},
+  year   = {2026},
+  note   = {Extended abstract, NeurIPS 2026 Workshop on Symmetry and Geometry
+            in Neural Representations (NeurReps)}
+}</pre>
+  </div>
+</main>
+<script type="module">
+import { Trainer, makeTarget } from './engine.js';
+import { halfToFloat } from './lpips.js';
+const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search);
+if (q.get('report')) for (const ev of ['error', 'unhandledrejection']) addEventListener(ev, (e) => fetch('__report?' + encodeURIComponent(JSON.stringify({ page: 'train', error: String(e.message ?? e.reason).slice(0, 600) }))));
+const CFG = { G: 32, pad: 4, S: 8, s: 2, B: 4, fc: 128, hid: 64, updProb: 1, pool: 64, Tmax: 16, muon: 1.5 };   // muon: Muon on the weight matrices at 1.5x the Adam learning rates (?muon=0: Adam)
+for (const k of ['B', 'fc', 'hid', 's', 'pool', 'G', 'pad', 'S', 'Kn', 'Kd', 'half', 'halfLp', 'muon']) if (q.get(k)) CFG[k] = +q.get(k);   // measurement overrides
+const WORLD = +(q.get('world') ?? (innerWidth < 600 ? 2 : 3));   // a phone-width screen gets the smaller grid: bigger picture, less to simulate   // the display grid is this many times the training grid, so planted seeds have room
+CFG.dispG = CFG.G * WORLD; CFG.dispN = Math.min(1024, Math.max(512, CFG.G * CFG.S * WORLD));   // the evaluation render is G*S pixels wide
+$('view').width = $('view').height = CFG.dispN;
+if (q.get('steps')) CFG.Tmax = Math.max(16, +q.get('steps').split(',')[1]);
+if (q.get('ema')) CFG.ema = +q.get('ema');
+const RECIPE = { steps: [8, 16], lr: 1e-3, lrMin: 0.1, inject: 1, growSteps: 48, sync: 4, lrDecMul: 3, lpw: 0.25, lpEvery: 4,
+  persist: 16, dmg: 1, lpStart: 0.5 }   // lpStart: fraction of the run before the perceptual term switches on   // odd iterations: no seed, damage one sample, up to `persist` forward-only steps first   // LPIPS term: weight lpw, applied every lpEvery-th iteration (paper: 1, every iteration);
+const SAMPLES = ['parrot', 'chameleon', 'butterfly', 'sunflower', 'ladybug', 'earth'];
+
+// ?view=parrot_64: show a pretrained example instead of training. Same model and weights layout, a larger grid; the
+// trainer is built with batch 1 / one stored step, so only the display buffers have any size.
+const VIEW = q.get('view'), meta = VIEW ? await (await fetch(`pretrained/${VIEW}.json`)).json() : null;
+if (meta) {
+  Object.assign(CFG, { G: meta.G, pad: meta.pad, S: meta.S, B: 1, pool: 1, Tmax: 1, dispG: meta.G * WORLD, dispN: Math.min(1024, meta.G * meta.S * WORLD) });
+  $('view').width = $('view').height = CFG.dispN; 
+  document.querySelector('.side').hidden = true; $('viewnote').hidden = false;
+  $('viewnote').innerHTML = `${meta.name}, ${meta.G}×${meta.G} cells. <a href="./">Train your own</a>`;
+}
+let tr, warm = null, hasTarget = false, training = false, stopFlag = false, playing = true, pan = [0, 0], zoom = 1;
+let curTheta = null, checking = false, msIter = meta ? 1 : 0;
+const makeTrainer = async (cfg, vgg) => { const t = await Trainer.create(cfg, vgg); t.attachCanvas($('view'));
+  t.dev.lost.then((i) => { if (i.reason === 'destroyed') return; $('err').textContent = `The GPU device was lost (${i.message || i.reason}). Reload the page; on a phone, close other tabs first.`; stopFlag = true; });
+  return t; };
+const loadTheta = (th) => { curTheta = th; tr.setTheta(th); };
+// At load the page only shows a picture, so it builds a display-only trainer (batch 1, one stored step: small buffers,
+// no 3.4 MB loss network, no GPU speed test). The full trainer is built the first time an image is picked (ensureFull).
+try { tr = await makeTrainer({ ...CFG, B: 1, pool: 1, Tmax: 1 }, null); } catch (e) { $('err').textContent = e.message + ' — use a recent Chrome, Edge or Safari.'; throw e; }
+try { warm = new Float32Array(await (await fetch(`weights/${q.get('init') ?? 'warm'}.bin`, { cache: 'no-store' })).arrayBuffer()); } catch { $('warm').checked = false; $('warm').disabled = true; }
+if (meta) loadTheta(new Float32Array(await (await fetch(`pretrained/${VIEW}.bin`)).arrayBuffer())); else {
+  // until the visitor trains something, the canvas grows a pretrained example (the weights do not depend on the grid size)
+  tr.initTheta(1);
+  try { const th = new Float32Array(await (await fetch('pretrained/chameleon_64.bin')).arrayBuffer()); if (th.length === tr.L.total && WORLD >= 2) loadTheta(th); } catch {}
+}
+tr.dispReset();
+// Hardware check, under a second: time real training iterations (every cell alive, no weight update) and
+// derive this GPU's settings from it. ?slow=10 scales the measurement to try the slow-device paths on a fast machine.
+async function gpuCheck() {
+  const st = new Float32Array(CFG.pool * CFG.G * CFG.G * 32); for (let i = 0; i < st.length; i++) st[i] = i % 32 === 3 ? 1 : 0.1 * Math.sin(i);
+  tr.dev.queue.writeBuffer(tr.b.pool, 0, st);
+  const one = () => tr.encodeIter({ T: 12, lrNca: 0, lrDec: 0, delta: [0.5, 0.5], idx: tr.samplePool(), apply: false });
+  for (let i = 0; i < 4; i++) one();
+  await tr.dev.queue.onSubmittedWorkDone();
+  const t0 = performance.now(); let n = 0;
+  while (n < 32 && performance.now() - t0 < 600) { one(); one(); n += 2; await tr.dev.queue.onSubmittedWorkDone(); }
+  tr.resetPool();
+  return (performance.now() - t0) / n * +(q.get('slow') ?? 1);
+}
+let fullP = null;
+const ensureFull = () => fullP ??= (async () => {
+  if (meta) return;
+  checking = true; $('stats').textContent = 'loading the trainer…';
+  let vgg = null;   // truncated VGG16 for the LPIPS term (3.4 MB); training still works without it
+  try { const r = await fetch('weights/vgg3.bin'); if (r.ok) vgg = halfToFloat(new Uint16Array(await r.arrayBuffer())); } catch {}
+  const old = tr, t = await makeTrainer(CFG, vgg);
+  if (curTheta) t.setTheta(curTheta); else t.initTheta(1);
+  t.dispReset(); tr = t; old.dev.destroy();
+  if (!tr.lp) { $('percep').checked = false; $('percep').disabled = true; }
+  msIter = await gpuCheck();
+  if (msIter > 15 && resScale > 0.5) { resScale = 0.5; fitCanvas(); }   // slow GPU: half render size
+  if (45000 / msIter < 1500 && !q.has('budget')) $('budget').value = 90;   // slow GPU (a phone manages about 600 real iterations in 45 s): default to a longer run
+  checking = false;
+})();
+// Perceptual term (it costs about as much as the rest of the iteration and only pays once the image is roughly
+// right): second half of the run; last quarter if the GPU manages under ~2,500 iterations in the budget; off under ~800.
+const lpStartFor = (budget) => { const n = budget * 1000 / msIter; return n >= 2500 ? RECIPE.lpStart : n >= 800 ? 0.75 : 2; };
+const tier = () => { const b = +$('budget').value, n = Math.round(b * 1000 / msIter / 100) * 100, l = lpStartFor(b);
+  return `Your GPU: about ${n.toLocaleString()} training steps in ${b} s` +
+    (l > 1 ? ' (slow GPU: perceptual loss off)' : l > RECIPE.lpStart ? ' (slow GPU: perceptual loss in the last quarter only)' : ''); };
+$('budget').addEventListener('change', () => { if (!training && msIter) $('stats').textContent = tier(); });
+$('stats').textContent = 'pick an image';
+// pretrained examples (pretrained/index.json lists them); a click loads the weights into this page and regrows
+// (the weights do not depend on the grid size, so the trainer and everything else on the page stay as they are)
+fetch('pretrained/index.json').then((r) => r.json()).then((list) => { for (const m of list) {
+  const b = document.createElement('button'), im = new Image(); im.src = `samples/${m.name}.png`; im.alt = m.name; b.title = `${m.name}, trained offline`; b.append(im);
+  b.onclick = async () => { if (training) return; const th = new Float32Array(await (await fetch(`pretrained/${m.name}_${m.G}.bin`)).arrayBuffer());
+    if (training || th.length !== tr.L.total) return; loadTheta(th); tr.dispReset(); $('more').disabled = true; };
+  $('pre').append(b); $('pre').hidden = false; } }).catch(() => {});
+
+async function setImage(src) {
+  const bmp = await createImageBitmap(src); await ensureFull();
+  const t = makeTarget(bmp, CFG.G, CFG.pad, CFG.S); tr.setTarget(t);
+  const n = CFG.G * CFG.S, id = new ImageData(n, n); $('tgt').width = $('tgt').height = n;
+  for (let i = 0; i < n * n; i++) { const a = t[i * 4 + 3]; for (let k = 0; k < 3; k++) id.data[i * 4 + k] = 255 * (t[i * 4 + k] + 1 - a); id.data[i * 4 + 3] = 255; }
+  $('tgt').getContext('2d').putImageData(id, 0, 0);
+  hasTarget = true; $('train').disabled = training; $('stats').textContent = tier() + '\nready — press Train';
+}
+for (const s of SAMPLES) {
+  const b = document.createElement('button'), im = new Image(); im.src = `samples/${s}.png`; im.alt = s; b.title = s; b.append(im);
+  b.onclick = async () => setImage(await (await fetch(im.src)).blob()); $('samples').append(b);
+}
+$('file').onchange = $('camfile').onchange = (e) => e.target.files[0] && setImage(e.target.files[0]);
+// "Take a picture": a phone opens its own camera (the capture input); elsewhere the webcam previews in place of the
+// thumbnail and a second press captures the centre square
+let cam = null;
+const camStop = () => { cam.srcObject.getTracks().forEach((t) => t.stop()); cam.remove(); cam = null; $('tgt').hidden = false; $('cam').textContent = 'Take a picture'; };
+$('cam').onclick = async () => {
+  if (matchMedia('(pointer: coarse)').matches) return $('camfile').click();
+  if (!cam) {
+    try { const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      cam = Object.assign(document.createElement('video'), { autoplay: true, playsInline: true, muted: true, srcObject: stream });
+      $('tgt').hidden = true; $('tgt').after(cam); $('cam').textContent = 'Capture';
+    } catch { $('stats').textContent = 'no camera available (or permission was refused)'; }
+    return;
+  }
+  const n = Math.min(cam.videoWidth, cam.videoHeight), c = Object.assign(document.createElement('canvas'), { width: n, height: n });
+  c.getContext('2d').drawImage(cam, (cam.videoWidth - n) / 2, (cam.videoHeight - n) / 2, n, n, 0, 0, n, n);
+  camStop(); c.toBlob((b) => b && setImage(b));
+};
+const drop = $('drop');
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); e.dataTransfer.files[0] && setImage(e.dataTransfer.files[0]); };
+
+// Grow from the seed and score against the target (same metric as train/train.py: PSNR over white on the content box).
+async function evalPsnr() { tr.dispReset(); tr.dispStep(RECIPE.growSteps); return tr.psnr(); }
+
+// Equivariance check: render at a sub-cell lattice offset (3/8, 5/8 cell) and compare with the unshifted
+// render rolled by (3, 5) px. Exactly 0 when the positional code travels with the state.
+async function shiftError() {
+  const n = CFG.G * CFG.S, R = async (p) => { tr.dev.queue.submit([tr.encodeRender(n, CFG.S, p, 0).finish()]); return tr.read(tr.b.img, n * n * 16); };
+  const a = await R([0, 0]), b = await R([3 / CFG.S, 5 / CFG.S]); let e = 0;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = (y * n + x) * 4, j = (((y + 3) % n) * n + (x + 5) % n) * 4; for (let k = 0; k < 3; k++) e = Math.max(e, Math.abs(b[i + k] - a[j + k])); }
+  return e;
+}
+
+// Long-run check: PSNR over the WHOLE canvas (so spreading counts) after 2000 steps, and 100 steps after erasing a disc.
+async function stability() {
+  const canvasPsnr = async () => { const n = CFG.G * CFG.S; tr.dev.queue.submit([tr.encodeRender(n, CFG.S, [0, 0], 0).finish()]);
+    const im = await tr.read(tr.b.img, n * n * 16), t = tr.target; let se = 0;
+    for (let i = 0; i < n * n; i++) for (let k = 0; k < 3; k++) { const d = im[i * 4 + k] - (t[i * 4 + k] + 1 - t[i * 4 + 3]); se += d * d; }
+    return -10 * Math.log10(se / (n * n * 3) + 1e-10); };
+  tr.dispReset(); tr.dispStep(48); const p48 = await canvasPsnr();
+  tr.dispStep(1952); const p2000 = await canvasPsnr();
+  await tr.damage(14, 18, 4); const hurt = await canvasPsnr(); tr.dispStep(100); const healed = await canvasPsnr();
+  return { p48, p2000, hurt, healed };
+}
+
+// Time-budgeted training: the LR schedule follows elapsed/budget, so any GPU gets the full schedule.
+async function train(budget, { evalEvery = 0, resume = false, iters = 0 } = {}) {   // iters > 0: fixed iteration count (load-independent measurements)
+  training = true; stopFlag = false; $('train').disabled = $('more').disabled = true; $('stop').disabled = false;
+  if (!resume) { if ($('warm').checked && warm) tr.setTheta(warm); else tr.initTheta((Math.random() * 1e9) | 0); tr.resetPool(); }
+  tr.dispReset(); const peak = resume ? 0.3 : 1;   // refinement restarts the cosine from 30% of the base LR
+  // ?profile=N: GPU time per phase, averaged over 32 iterations from max(100, N); ?draw=0 skips the live preview
+  const profAt = new Set(q.get('profile') ? Array.from({ length: 32 }, (_, i) => Math.max(100, +q.get('profile')) + i) : []), profSum = {};
+  let lpStart = resume ? 0 : iters || q.has('lpStart') ? RECIPE.lpStart : lpStartFor(budget), lossNew = null, lossBest = Infinity, bad = 0, snapAt = 0, lrCut = 1, rollbacks = 0;
+  const log = [], losses = []; let it = 0, lossTxt = '', lastDraw = 0, lastEval = 0, paused = 0, lossPending = false;
+  const t0 = performance.now(), el = () => (performance.now() - t0 - paused) / 1000;
+  while ((iters ? it < iters : el() < budget) && !stopFlag) {
+    const f = iters ? it / iters : el() / budget, lr = lrCut * RECIPE.lr * (RECIPE.lrMin + (peak - RECIPE.lrMin) * 0.5 * (1 + Math.cos(Math.PI * f)));
+    const T = RECIPE.steps[0] + Math.floor(Math.random() * (RECIPE.steps[1] - RECIPE.steps[0] + 1));
+    const wantLoss = it % 20 === 0 && !lossPending;
+    const lp = $('percep').checked && RECIPE.lpw > 0 && f >= lpStart && it % RECIPE.lpEvery === 0
+      ? { slot: Math.floor(Math.random() * 9), j: Math.floor(Math.random() * CFG.B), weight: RECIPE.lpw } : null;
+    // even iterations train growth from a fresh seed; odd ones train holding the image and regrowing a wound
+    const hold = $('regen').checked && RECIPE.persist > 0 && it % 2 === 1, box = CFG.G - 2 * CFG.pad, rnd = (a, b) => a + Math.random() * (b - a);
+    const damage = hold && RECIPE.dmg ? { b: Math.floor(Math.random() * CFG.B), cy: CFG.pad + rnd(0.25, 0.75) * box, cx: CFG.pad + rnd(0.25, 0.75) * box, r: rnd(2, 5) } : null;
+    const age = hold ? 2 * Math.floor(Math.random() * (RECIPE.persist / 2 + 1)) : 0;
+    tr.encodeIter({ T, damage, age, lrNca: lr, lrDec: lr * RECIPE.lrDecMul, delta: [Math.random(), Math.random()], idx: tr.samplePool(), inject: !hold && it % RECIPE.inject === 0, readLoss: wantLoss, lp, profile: profAt.has(it) });
+    if (profAt.has(it)) { const pr = await tr.profileRead(); for (const k in pr) profSum[k] = (profSum[k] ?? 0) + pr[k]; }
+    if (wantLoss) { lossPending = true; tr.loss().then((l) => { lossTxt = l.toFixed(4); lossPending = false; lossNew = l; }); }
+    // Collapse guard: now and then a run kills every cell (or blows up) and cannot recover on its own. Keep a snapshot
+    // of the last healthy weights; if the loss is far above the best seen five readings in a row, restore it and halve the
+    // LR. (Five, not two: on a full-frame photo a batch of young pool samples reads 0.25-0.3 without anything being wrong.)
+    if (lossNew !== null) {
+      const l = lossNew; lossNew = null; losses.push(+l.toFixed(3));
+      if (Number.isFinite(l) && l < Math.max(0.3, 4 * lossBest)) { bad = 0; lossBest = Math.min(lossBest, l); if (it - snapAt >= 100) { tr.snapshot(); snapAt = it; } }
+      // at most 3 rollbacks: a dense image on a large grid reads high for long stretches, and 127 misfires once cut the LR to nothing
+      else if (++bad >= 5 && snapAt > 0 && rollbacks < 3) { tr.rollback(); lrCut *= 0.5; bad = 0; rollbacks++; }
+    }
+    // bound the GPU queue: every `sync` iterations on a fast GPU, every iteration once one takes over ~15 ms (slow
+    // laptops, phones), so the preview, the clock and the Stop button stay responsive there
+    if (++it % (it > 8 && el() / it > 0.015 ? 1 : RECIPE.sync) === 0) await tr.dev.queue.onSubmittedWorkDone();
+    const now = el();
+    // live preview: keep growing with the current weights, restart every ~4 s. One preview frame costs about one
+    // training iteration (it decodes the whole canvas), so on a slow GPU it is drawn less often: at most ~10% of the time.
+    if (q.get('draw') !== '0' && now - lastDraw > Math.max(0.1, msIter / 100)) {
+      lastDraw = now; if (tr.dispT > 160) tr.dispReset(); tr.dispStep(4); tr.draw(pan, +$('mode').value, zoom);
+      $('prog').value = f; $('stats').textContent = `training  ${now.toFixed(1)} / ${budget} s\niter ${it}  (${(it / now).toFixed(1)} it/s)\nloss ${lossTxt}`;
+    }
+    if (evalEvery && now - lastEval >= evalEvery) {   // measurement mode only; excluded from the clock
+      lastEval = now; const p0 = performance.now(); log.push({ t: +now.toFixed(1), it, psnr: +(await evalPsnr()).toFixed(2) }); paused += performance.now() - p0;
+    }
+  }
+  const secs = el(), psnrRaw = evalEvery ? await evalPsnr() : null;
+  tr.useEma();   // finish on the running average of the weights (less iteration-to-iteration noise)
+  const psnr = await evalPsnr(), lpips = await tr.lpips(), shiftErr = await shiftError();
+  log.push({ t: +secs.toFixed(1), it, psnr: +psnr.toFixed(2) });
+  $('prog').value = 1; $('stats').textContent = `done: ${it} iterations in ${secs.toFixed(1)} s (${(it / secs).toFixed(1)} it/s)\nPSNR after growing ${RECIPE.growSteps} steps from the seed: ${psnr.toFixed(1)} dB, LPIPS ${lpips.toFixed(3)}${rollbacks ? `\nrecovered from ${rollbacks} collapse(s)` : ''}`;
+  training = false; $('train').disabled = $('more').disabled = false; $('stop').disabled = true; tr.dispReset(); playing = true; $('play').textContent = 'Pause';
+  return { secs, it, psnr, lpips, psnrRaw, shiftErr, rollbacks, lpStart, msIter: +msIter.toFixed(2), log, losses, profile: Object.fromEntries(Object.entries(profSum).map(([k, v]) => [k, +(v / Math.max(1, profAt.size)).toFixed(2)])) };
+}
+$('train').onclick = () => hasTarget && train(+$('budget').value);
+$('more').onclick = () => train(15, { resume: true });
+$('stop').onclick = () => { stopFlag = true; };
+
+// viewer
+$('regrow').onclick = () => { tr.dispReset(); };
+$('recenter').onclick = () => { pan = [0, 0]; zoom = 1; };
+// zoom by factor f, keeping the point at canvas fraction (fx, fy) where it is; the decoder renders at the new scale
+const zoomAt = (f, fx = 0.5, fy = 0.5) => { const z = Math.min(16, Math.max(1, zoom * f)), d = tr.DG * (1 / zoom - 1 / z); pan[0] += fy * d; pan[1] += fx * d; zoom = z; };
+$('zin').onclick = () => zoomAt(1.5); $('zout').onclick = () => zoomAt(1 / 1.5);
+$('play').onclick = () => { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play'; };
+const view = $('view'); let dragging = false, erasing = false;
+// pointer -> cell in training-window coordinates (the engine's damage / plant take those and wrap on the display grid)
+const cellAt = (e) => { const r = view.getBoundingClientRect(), k = tr.DG / r.width / zoom; return [(e.clientY - r.top) * k + pan[0] - tr.off, (e.clientX - r.left) * k + pan[1] - tr.off]; };
+// two fingers on a touch screen: pinch to zoom, move both to pan (one finger keeps the 'click to' tool)
+const pts = new Map(); let pinch = null;
+const pinchNow = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+view.onpointerdown = (e) => {
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 2) { view.setPointerCapture(e.pointerId); dragging = erasing = false; pinch = pinchNow(); return; }
+  const tool = $('tool').value;
+  view.setPointerCapture(e.pointerId);
+  if (!(e.button === 2 || e.ctrlKey || tool === 'move')) { const [cy, cx] = cellAt(e); if (!training) { if (tool === 'seed') tr.plant(cy, cx); else { erasing = true; tr.damage(cy, cx, +$('brush').value); } } return; }
+  dragging = true;
+};
+view.onpointermove = (e) => {
+  if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 2 && pinch) { const n = pinchNow(), r = view.getBoundingClientRect(), k = tr.DG / r.width / zoom;
+    pan[0] -= (n.y - pinch.y) * k; pan[1] -= (n.x - pinch.x) * k; zoomAt(n.d / pinch.d, (n.x - r.left) / r.width, (n.y - r.top) / r.height); pinch = n; return; }
+  if (erasing && !training) tr.damage(...cellAt(e), +$('brush').value);   // hold and drag to keep damaging
+  if (!dragging) return; const k = tr.DG / view.getBoundingClientRect().width / zoom; pan[0] -= e.movementY * k; pan[1] -= e.movementX * k; };
+view.onpointerup = view.onpointercancel = (e) => { pts.delete(e.pointerId); pinch = null; dragging = erasing = false; };
+view.oncontextmenu = (e) => e.preventDefault();
+$('cmp').querySelector('input').oninput = (e) => $('cmp').style.setProperty('--x', e.target.value + '%');
+// trackpad pinch (arrives as ctrl+wheel) or ctrl/cmd+wheel zooms; a plain wheel still scrolls the page
+view.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const r = view.getBoundingClientRect();
+  zoomAt(Math.exp(-e.deltaY * 0.01), (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }, { passive: false });
+const rate = () => +$('speed').value * ($('fast').checked ? 8 : 1);   // steps/s
+const showSpeed = () => { $('speedv').textContent = `${rate()} steps/s`; }; $('speed').oninput = $('fast').onchange = showSpeed; showSpeed();
+// Display load. The canvas is rendered at its on-screen size (at most 2 device pixels per CSS pixel), not at a fixed
+// 768 px, and both the render size and the steps per frame back off when a frame takes the GPU too long. Nothing runs
+// while the canvas is scrolled out of view or the tab is hidden, so the rest of the page stays smooth on a phone.
+let resScale = 1;   // ensureFull halves it if the GPU speed test finds a slow GPU
+const fitCanvas = () => { const css = view.getBoundingClientRect().width || 512;
+  const n = Math.max(192, Math.min(CFG.dispN, Math.round(css * Math.min(devicePixelRatio || 1, 2) * resScale)));
+  if (view.width !== n) view.width = view.height = n; };
+fitCanvas(); addEventListener('resize', fitCanvas);
+let visible = true; new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(view);
+let owed = 0, last = performance.now(), frameBusy = false, maxSteps = 32, slowFrames = 0;
+(function loop() {
+  const now = performance.now(), dt = now - last; last = now;
+  if (!visible || document.hidden) { owed = 0; requestAnimationFrame(loop); return; }
+  owed = Math.min(maxSteps, owed + dt / 1000 * rate());   // steps/s, whatever the refresh rate
+  // one frame in flight at a time: a slow GPU then just shows fewer frames instead of queueing work without bound
+  if (!training && !checking && !frameBusy) {
+    if (playing) { tr.dispStep(Math.floor(owed)); } tr.draw(pan, +$('mode').value, zoom); owed -= Math.floor(owed);
+    frameBusy = true; tr.dev.queue.onSubmittedWorkDone().then(() => { frameBusy = false;
+      const ft = performance.now() - now;   // how long the GPU took over this frame
+      if (ft > 24) { maxSteps = Math.max(1, maxSteps >> 1); if (++slowFrames > 8 && resScale > 0.4) { resScale *= 0.75; slowFrames = 0; fitCanvas(); } }
+      else if (ft < 10) { maxSteps = Math.min(32, maxSteps * 2); slowFrames = Math.max(0, slowFrames - 1); } });
+  }
+  requestAnimationFrame(loop);
+})();
+
+// automation hook for measurements: index.html?auto=parrot&budget=45&warm=1&eval=5
+window.demo = { get tr() { return tr; }, train, setImage, evalPsnr, shiftError, stability, CFG, RECIPE };
+if (q.get('auto')) {
+  if (q.get('warm') === '0') $('warm').checked = false;
+  for (const k of ['lr', 'lrMin', 'inject', 'sync', 'lrDecMul', 'lpw', 'lpEvery', 'persist', 'dmg', 'lpStart', 'growSteps']) if (q.get(k)) RECIPE[k] = +q.get(k);
+  if (q.get('steps')) RECIPE.steps = q.get('steps').split(',').map(Number);
+  if (q.get('steps')) RECIPE.steps = q.get('steps').split(',').map(Number);
+  await setImage(await (await fetch(`samples/${q.get('auto')}.png`)).blob());
+  const res = await train(+(q.get('budget') ?? 45), { evalEvery: +(q.get('eval') ?? 5), iters: +(q.get('iters') ?? 0) });
+  if (q.get('stab')) res.stab = await stability();
+  if (q.get('dump')) {   // ?dump=1: expose the trained weights (base64 of the float32 theta) for saving as a pretrained example
+    const u8 = new Uint8Array((await tr.read(tr.b.theta, tr.L.total * 4)).buffer); let bin = '';
+    for (let i = 0; i < u8.length; i += 8192) bin += String.fromCharCode(...u8.subarray(i, i + 8192));
+    res.theta = btoa(bin);
+  }
+  window.__result = res;
+  if (q.get('report')) fetch('__report?' + encodeURIComponent(JSON.stringify({ page: 'train', ua: navigator.userAgent.slice(-40), msIter: res.msIter, lpStart: res.lpStart, it: res.it, secs: res.secs, psnr: res.psnr, lpips: res.lpips, rollbacks: res.rollbacks })));
+}
+</script>
+</body>
+</html>

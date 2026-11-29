@@ -1,0 +1,1 @@
+{"name": "parrot", "G": 64, "pad": 8, "S": 8, "iterations": 80000, "trained": "PyTorch reference with Muon on an RTX 4090", "psnr": 29.43, "lpips": 0.04}

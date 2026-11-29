@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><title>selftest muon</title><pre id="o">running…</pre>
+<script>
+window.__report = (r) => { if (new URLSearchParams(location.search).get('report')) fetch('__report?' + encodeURIComponent(JSON.stringify(r).slice(0, 1800))); };
+addEventListener('error', (e) => window.__report({ page: document.title, error: String(e.message) }));
+addEventListener('unhandledrejection', (e) => window.__report({ page: document.title, error: String(e.reason) }));
+</script>
+<script type="module">
+// One Muon step in the engine against the same step computed here on the CPU (Newton-Schulz in float64).
+import { Trainer, layout } from './engine.js';
+import { halfToFloat } from './lpips.js';
+const f32 = async (u) => new Float32Array(await (await fetch(u)).arrayBuffer());
+const c = await (await fetch('selftest/case.json')).json(), MUON = 3, LR = 1e-3;
+const tr = await Trainer.create({ G: c.G, pad: c.pad, S: c.S, s: c.s, B: c.B, fc: c.fc, hid: c.hid, updProb: 1, Tmax: 8, half: 0, muon: MUON },
+  halfToFloat(new Uint16Array(await (await fetch('weights/vgg3.bin')).arrayBuffer())));
+const th0 = await f32('selftest/theta.bin'); tr.setTheta(th0); tr.setTarget(await f32('selftest/target.bin'));
+tr.dev.queue.writeBuffer(tr.b.hist, 0, await f32('selftest/x0.bin'));
+const it = (apply) => tr.encodeIter({ T: c.T, delta: c.delta, idx: null, apply, lrNca: LR, lrDec: LR, lp: c.lp });
+it(false); const L = layout(c.fc, c.hid), g = await tr.read(tr.b.grad, L.total * 4);
+it(true); const th1 = await tr.read(tr.b.theta, L.total * 4);
+const ns = (X, rows, cols) => {   // X: row-major rows x cols, rows <= cols
+  const mul = (A, B, n, m, p) => { const o = new Float64Array(n * p); for (let i = 0; i < n; i++) for (let k = 0; k < m; k++) { const a = A[i * m + k]; if (a) for (let j = 0; j < p; j++) o[i * p + j] += a * B[k * p + j]; } return o; };
+  const T = (A, n, m) => { const o = new Float64Array(n * m); for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) o[j * n + i] = A[i * m + j]; return o; };
+  for (let k = 0; k < 5; k++) { const A = mul(X, T(X, rows, cols), rows, cols, rows), A2 = mul(A, A, rows, rows, rows), P = A.map((a, i) => -4.7750 * a + 2.0315 * A2[i]), PX = mul(P, X, rows, rows, cols); X = X.map((x, i) => 3.4445 * x + PX[i]); }
+  return X; };
+const mats = { W1: [c.fc, 128, 128], W2: [32, c.fc, c.fc], D0: [c.hid, 36, 34], D1: [c.hid, c.hid, c.hid], D2: [c.hid, c.hid, c.hid], D3: [4, c.hid, c.hid] }, res = {};
+for (const [k, [rows, cols, fan]] of Object.entries(mats)) {
+  let X = Float64Array.from(g.subarray(L[k], L[k] + rows * cols)); const nrm = Math.sqrt(X.reduce((s, x) => s + x * x, 0)); X = X.map((x) => x / (nrm + 1e-7));
+  const tall = rows > cols, tr_ = (A, n, m) => { const o = new Float64Array(n * m); for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) o[j * n + i] = A[i * m + j]; return o; };
+  let U = tall ? tr_(ns(tr_(X, rows, cols), cols, rows), cols, rows) : ns(X, rows, cols);
+  const sc = LR * MUON * Math.sqrt(Math.max(1, rows / fan)); let e = 0, m = 0;
+  for (let i = 0; i < rows * cols; i++) { const got = (th0[L[k] + i] - th1[L[k] + i]) / sc; e = Math.max(e, Math.abs(got - U[i])); m = Math.max(m, Math.abs(U[i])); }
+  res[k] = { maxAbsErr: e, maxAbsRef: m, rel: e / m };
+}
+let bias = 0; for (let i = L.B1; i < L.W2; i++) bias = Math.max(bias, Math.abs(th1[i] - th0[i])); res.biasStep = bias;   // Adam's first step: about LR
+const ok = Object.values(mats).length === 6 && Object.entries(res).every(([k, v]) => k === 'biasStep' ? v > 0.5 * LR && v < 1.5 * LR : v.rel < 2e-2);
+window.__selftest = { ok, res }; window.__report({ page: 'selftest muon', ok, worst: Math.max(...Object.values(res).map((r) => r.rel ?? 0)), biasStep: res.biasStep }); document.getElementById('o').textContent = (ok ? 'PASS' : 'FAIL') + '\n' + JSON.stringify(res, null, 1);
+</script>

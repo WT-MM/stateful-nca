@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>selftest</title><pre id="o">running…</pre>
+<script>
+// ?report=1: send the result (or the first error) to the dev server's log as a GET, to collect results from browsers
+// that cannot be driven remotely (Safari, a phone on the LAN): look for /__report? lines in the server output.
+window.__report = (r) => { if (new URLSearchParams(location.search).get('report')) fetch('__report?' + encodeURIComponent(JSON.stringify(r).slice(0, 1800))); };
+addEventListener('error', (e) => window.__report({ page: document.title, error: String(e.message) }));
+addEventListener('unhandledrejection', (e) => window.__report({ page: document.title, error: String(e.reason) }));
+</script>
+<script type="module">
+// Replays train/export.py's dumped case: one forward+backward, compares gradients with PyTorch.
+import { Trainer, layout } from './engine.js';
+import { halfToFloat } from './lpips.js';
+const f32 = async (u) => new Float32Array(await (await fetch(u)).arrayBuffer());
+const c = await (await fetch('selftest/case.json')).json();
+const tr = await Trainer.create({ G: c.G, pad: c.pad, S: c.S, s: c.s, B: c.B, fc: c.fc, hid: c.hid, updProb: 1, Tmax: 8, half: +(new URLSearchParams(location.search).get('half') ?? 0) },
+  halfToFloat(new Uint16Array(await (await fetch('weights/vgg3.bin')).arrayBuffer())));
+tr.setTheta(await f32('selftest/theta.bin')); tr.setTarget(await f32('selftest/target.bin'));
+tr.dev.queue.writeBuffer(tr.b.hist, 0, await f32('selftest/x0.bin'));
+tr.encodeIter({ T: c.T, delta: c.delta, idx: null, apply: false, readLoss: true, lp: c.lp });
+const L = layout(c.fc, c.hid), g = await tr.read(tr.b.grad, L.total * 4), ref = await f32('selftest/grad.bin');
+const xT = await tr.read(tr.b.hist, tr.N * 32 * 4, c.T * tr.N * 32 * 4), xr = await f32('selftest/xT.bin');
+const cmp = (a, b, lo, hi) => { let e = 0, m = 0; for (let i = lo; i < hi; i++) { e = Math.max(e, Math.abs(a[i] - b[i])); m = Math.max(m, Math.abs(b[i])); } return { maxAbsErr: e, maxAbsRef: m, rel: e / (m + 1e-30) }; };
+const keys = ['W1', 'B1', 'W2', 'D0', 'DB0', 'D1', 'DB1', 'D2', 'DB2', 'D3', 'DB3'], res = { state: cmp(xT, xr, 0, xr.length) };
+keys.forEach((k, i) => res[k] = cmp(g, ref, L[k], i + 1 < keys.length ? L[keys[i + 1]] : L.total));
+res.loss = { got: await tr.loss(), ref: c.loss_img };
+const ok = Object.entries(res).every(([k, v]) => k === 'loss' ? Math.abs(v.got - v.ref) < 1e-3 * v.ref : v.rel < (tr.cfg.half ? 1e-2 : 2e-3));   // f16 storage: ~0.5% noise
+window.__selftest = { ok, res }; window.__report({ page: 'selftest', ok, worst: Math.max(...Object.values(res).map((r) => r.rel ?? 0)), loss: res.loss });
+document.getElementById('o').textContent = (ok ? 'PASS' : 'FAIL') + '\n' + JSON.stringify(res, null, 1);
+</script>

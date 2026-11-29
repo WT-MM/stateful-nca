@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>selftest lpips</title><pre id="o">running…</pre>
+<script>
+// ?report=1: send the result (or the first error) to the dev server's log as a GET, to collect results from browsers
+// that cannot be driven remotely (Safari, a phone on the LAN): look for /__report? lines in the server output.
+window.__report = (r) => { if (new URLSearchParams(location.search).get('report')) fetch('__report?' + encodeURIComponent(JSON.stringify(r).slice(0, 1800))); };
+addEventListener('error', (e) => window.__report({ page: document.title, error: String(e.message) }));
+addEventListener('unhandledrejection', (e) => window.__report({ page: document.title, error: String(e.reason) }));
+</script>
+<script type="module">
+// Replays train/export_vgg.py's case: truncated LPIPS value and its gradient w.r.t. the image vs PyTorch.
+import { Lpips3, halfToFloat } from './lpips.js';
+const f32 = async (u) => new Float32Array(await (await fetch(u)).arrayBuffer());
+const ad = await navigator.gpu.requestAdapter(), half = +(new URLSearchParams(location.search).get('half') ?? 0) && ad.features.has('shader-f16') ? 1 : 0;   // ?half=1: f16 storage
+const dev = await ad.requestDevice({ requiredFeatures: half ? ['shader-f16'] : [] });
+const lp = new Lpips3(dev, halfToFloat(new Uint16Array(await (await fetch('weights/vgg3.bin')).arrayBuffer())), 1, half);
+lp.setTarget(0, await f32('selftest_lpips/target.bin'));
+dev.queue.writeBuffer(lp.b.img, 0, await f32('selftest_lpips/pred.bin'));
+const t0 = performance.now(), reps = 20;
+for (let i = 0; i < reps; i++) { const e = dev.createCommandEncoder(), p = e.beginComputePass(); lp.encode(p, 0, 1); p.end(); dev.queue.submit([e.finish()]); }
+await dev.queue.onSubmittedWorkDone(); const ms = (performance.now() - t0) / reps;
+const read = async (buf, n) => { const r = dev.createBuffer({ size: n * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  const e = dev.createCommandEncoder(); e.copyBufferToBuffer(buf, 0, r, 0, n * 4); dev.queue.submit([e.finish()]); await r.mapAsync(GPUMapMode.READ);
+  const o = new Float32Array(r.getMappedRange().slice(0)); r.unmap(); return o; };
+const N = Lpips3.N, g = await read(lp.b.gext, N * N * 4), ref = await f32('selftest_lpips/grad.bin'), ls = await read(lp.b.lossb, N * N + N * N / 4 + N * N / 16);
+let e = 0, m = 0; for (let i = 0; i < N * N; i++) for (let k = 0; k < 3; k++) { e = Math.max(e, Math.abs(g[i * 4 + k] - ref[i * 3 + k])); m = Math.max(m, Math.abs(ref[i * 3 + k])); }
+const loss = ls.reduce((a, b) => a + b, 0), lref = +(await (await fetch('selftest_lpips/loss.txt')).text());
+const res = { gradRel: e / m, gradMaxRef: m, loss, lossRef: lref, msPerFwdBwd: +ms.toFixed(2) }, ok = res.gradRel < 2e-2 && Math.abs(loss - lref) < 1e-3 * lref;
+window.__selftest = { ok, res }; window.__report({ page: 'selftest_lpips', ok, res }); document.getElementById('o').textContent = (ok ? 'PASS' : 'FAIL') + '\n' + JSON.stringify(res, null, 1);
+</script>
