@@ -13,10 +13,15 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="samples/chameleon.png">
 <style>
-  :root { --bg:#fafaf8; --fg:#1b1b1a; --mut:#6b6b66; --line:#d9d8d2; --acc:#1f5fbf; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ecebe6; --mut:#9a9992; --line:#33332f; --acc:#7fb0ff; } }
-  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, sans-serif; }
-  main { max-width:800px; margin:0 auto; padding:20px 16px 40px; }   /* one column: the text and the demo share its edges */
+  :root { color-scheme:light; --bg:#fafaf8; --fg:#1b1b1a; --mut:#6b6b66; --line:#d9d8d2; --acc:#1f5fbf; }
+  html { background:var(--bg); } body { margin:0; color:var(--fg); font:15px/1.45 system-ui, sans-serif; }
+  /* background: the chameleon NCA with its update layer turned up 15%, so it never stops growing (one pixel per cell) */
+  #bg { position:fixed; left:50%; top:50%; width:max(100vw, 100vh); height:max(100vw, 100vh); transform:translate(-50%, -50%); z-index:-1;
+    pointer-events:none; background:none; border:0; border-radius:0; image-rendering:pixelated; mix-blend-mode:multiply; opacity:0; transition:opacity 2s; }
+  #bg { --fade:linear-gradient(to right, #000 calc(50% - 616px), transparent calc(50% - 432px), transparent calc(50% + 432px), #000 calc(50% + 616px));
+    -webkit-mask-image:var(--fade); mask-image:var(--fade); }   /* clear behind the column (832 px), fading in over ~200 px each side */
+  #bg.on { opacity:.22; }
+  main { position:relative; background:var(--bg); max-width:800px; margin:0 auto; padding:20px 16px 40px; }   /* one column: the text and the demo share its edges */
   h1 { font-size:34px; line-height:1.15; letter-spacing:-0.01em; margin:36px 0 10px; } p.sub { margin:0 0 16px; color:var(--mut); max-width:70ch; }
   .by { color:var(--mut); margin:0 0 20px; } .by .gh { text-decoration:none; white-space:nowrap; } .by .gh svg { vertical-align:-2px; }
   .prose { font-size:16px; line-height:1.6; } .prose p { margin:0 0 14px; }
@@ -29,7 +34,8 @@
   .cmp input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:ew-resize; }
   .tag { position:absolute; bottom:8px; font-size:12px; padding:2px 7px; border-radius:4px; background:rgba(0,0,0,.6); color:#fff; pointer-events:none; } .tag.l { left:8px; } .tag.r { right:8px; }
   .quad { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; max-width:460px; margin-top:16px; }
-  @media (prefers-color-scheme: dark) { img.diagram { filter:invert(1) hue-rotate(180deg); background:transparent; border-color:#cfcfc8; } } figcaption { color:var(--mut); font-size:13.5px; line-height:1.45; margin-top:8px; }
+  figcaption { color:var(--mut); font-size:13.5px; line-height:1.45; margin-top:8px; }
+  figure.mid > * { max-width:460px; margin-left:auto; margin-right:auto; } figure.mid figcaption { text-align:center; }   /* the 460-px comparison, centred in the column */
   .eq { font:italic 18px/1.4 Georgia, 'Times New Roman', serif; text-align:center; margin:18px 0; overflow-x:auto; white-space:nowrap; } .eq span { font-style:normal; }
   .tw { overflow-x:auto; margin:18px 0; } table { border-collapse:collapse; font-size:14.5px; white-space:nowrap; }
   th, td { padding:6px 12px; text-align:right; border-bottom:1px solid var(--line); } th:first-child, td:first-child { text-align:left; }
@@ -61,6 +67,7 @@
 </style>
 </head>
 <body>
+<canvas id="bg" width="192" height="192" aria-hidden="true"></canvas>
 <main>
   <div class="prose"><h1>Getting nerdsniped by weird artifacts in neural cellular automata</h1>
   <p class="by">Wesley Maa · <a href="paper.pdf">Paper</a> · <a class="gh" href="https://github.com/WT-MM/stateful-nca"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> Code</a></p>
@@ -121,7 +128,7 @@
     <p>I played around with it for a bit and kept getting annoyed by this one faint lattice artifact. If you
     zoom in, it looks like there's a square mesh over everything. Immediately I thought to myself that this
     must've been a result of some weird sampling the authors did. Which, as it turned out, was absolutely the case!</p>
-    <figure>
+    <figure class="mid">
       <div class="cmp" id="cmp">
         <img src="figures/mine_zoom.png" alt="A zoomed-in patch of the chameleon rendered by my version: the scales are smooth">
         <img class="top" src="figures/c2p_zoom.png" alt="The same patch rendered by Cells to Pixels: a woven mesh lies over the scales">
@@ -139,7 +146,7 @@
       grid of faint dots in the first spectrum.</figcaption>
     </figure>
 
-    <h2>Sloppy summary</h2>
+    <h2>Summary slop</h2>
 
     <h3>Why it happens</h3>
     <p>In the original paper, the decoder that turns cell state into RGBA is conditioned on a coordinate
@@ -489,6 +496,37 @@ if (q.get('auto')) {
   window.__result = res;
   if (q.get('report')) fetch('__report?' + encodeURIComponent(JSON.stringify({ page: 'train', ua: navigator.userAgent.slice(-40), msIter: res.msIter, lpStart: res.lpStart, it: res.it, secs: res.secs, psnr: res.psnr, lpips: res.lpips, rollbacks: res.rollbacks })));
 }
+
+// Background: the pretrained chameleon with its update layer (W2) scaled by 1.12, on a 192-cell wrapping grid. It keeps
+// budding new chameleons until the grid is full, then fades out and starts again. One seed only: in tests, colliding
+// colonies (or 1.15x) sometimes turned to noise, a lone seed at 1.12x never did. Its own small GPU device; paused while
+// training or when the tab is hidden, skipped on narrow screens (the column covers them) and frozen under reduced motion.
+(async () => {
+  if (innerWidth < 900) return;
+  const bg = $('bg'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const t = await Trainer.create({ ...CFG, B: 1, pool: 1, dispG: 192, dispN: 192, half: 0 }).catch(() => null);   // f32, as tested
+  if (!t) return;
+  const th = new Float32Array(await (await fetch('pretrained/chameleon_64.bin')).arrayBuffer());
+  if (th.length !== t.L.total) return;
+  for (let i = t.L.W2; i < t.L.ncaEnd; i++) th[i] *= 1.12;
+  t.setTheta(th); t.attachCanvas(bg);
+  let pan = [0, 0];
+  const restart = () => { t.dispReset(); pan = [Math.random() * 192, Math.random() * 192]; };   // the grid wraps, so any view offset
+  restart();
+  if (still) { t.dispStep(1200); t.draw(pan); bg.classList.add('on'); return; }
+  bg.classList.add('on');
+  let last = 0;
+  const tick = (now) => {
+    requestAnimationFrame(tick);
+    if (training || now - last < 33) return; last = now;
+    // ~120 steps/s: mostly full in ~12 s, then fade out and regrow (~17 s a cycle). Don't damage it: regrowth at the
+    // edge of a hole turns this unstable model into noise within seconds.
+    if (t.dispT === 1800) bg.classList.remove('on');
+    if (t.dispT > 2040) { restart(); bg.classList.add('on'); }
+    t.dispStep(4); t.draw(pan);
+  };
+  requestAnimationFrame(tick);
+})();
 </script>
 </body>
 </html>
