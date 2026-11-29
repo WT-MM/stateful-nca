@@ -1,6 +1,7 @@
 # stateful-nca
 
-Code for [Getting nerdsniped by weird artifacts in neural cellular automata](https://nca.wesleymaa.com).
+Code for [Getting nerdsniped by weird artifacts in neural cellular automata](https://nca.wesleymaa.com) and the paper, [Equivariance as an interface property: state-carried positional codes in neural
+cellular automata](web/paper.pdf) (NeurReps workshop, NeurIPS 2026).
 
 [Cells to Pixels](https://cells2pixels.github.io/) renders a neural cellular automaton (NCA) at any
 resolution: a small decoder turns each cell's hidden state into RGBA. The decoder is also told where the pixel
